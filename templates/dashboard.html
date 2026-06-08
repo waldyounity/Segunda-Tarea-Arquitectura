@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SEMAPA | Monitor Inteligente IoT</title>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        :root {
+            --semapa-blue: #005A9C;
+            --semapa-light-blue: #00AEEF;
+            --bg-color: #F4F7F6;
+        }
+        body { 
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; 
+            margin: 0; 
+            background-color: var(--bg-color); 
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden; /* Evita scroll doble */
+        }
+        
+        /* --- BARRA SUPERIOR FLEXIBLE --- */
+        .navbar { 
+            background-color: white; 
+            color: var(--semapa-blue); 
+            padding: 10px 20px; 
+            display: flex; 
+            justify-content: space-between; 
+            align-items: center;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1); 
+            
+            position: relative; /* <-- ESTA ES LA CLAVE MÁGICA */
+            z-index: 9999;      /* <-- Pone toda la barra sobre el mapa */
+            
+            flex-wrap: wrap; 
+            gap: 10px;
+        }
+        .brand { display: flex; align-items: center; gap: 15px; min-width: max-content; }
+        .brand h1 { margin: 0; font-size: 20px; font-weight: 600; white-space: nowrap; }
+        
+        .controls {
+            display: flex; gap: 10px; align-items: center; flex-wrap: wrap; flex-grow: 1; justify-content: flex-end;
+        }
+        .search-box {
+            padding: 8px 12px; border: 1px solid #ccc;
+            border-radius: 20px; outline: none;
+            flex: 1; min-width: 150px; max-width: 250px; /* Ancho elástico responsivo */
+        }
+
+        /* --- ARQUITECTURA RESPONSIVA (GRID) --- */
+        .main-content { 
+            flex-grow: 1; 
+            padding: 15px; 
+            display: grid;
+            grid-template-columns: 1.6fr 1.4fr; /* 53% Mapa, 47% Gráficos */
+            gap: 15px; 
+            height: calc(100vh - 70px);
+        }
+
+        /* --- CAJA DEL MAPA --- */
+        .map-wrapper {
+            position: relative;
+            background: white;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.05);
+            border: 2px solid var(--semapa-blue);
+            transition: all 0.3s ease;
+        }
+        .grafana-iframe { width: 100%; height: 100%; border: none; }
+        
+        .btn-expandir {
+            position: absolute;
+            top: 10px; right: 10px;
+            background: var(--semapa-blue); color: white;
+            border: none; padding: 8px 12px; border-radius: 5px;
+            cursor: pointer; z-index: 100; font-weight: bold;
+        }
+
+        .mapa-full {
+            grid-column: 1 / -1 !important; /* Ocupa todo el ancho */
+        }
+
+        /* --- CAJA DE GRÁFICOS LATERALES --- */
+        .charts-sidebar {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            overflow-y: auto;
+            padding-right: 5px;
+        }
+        .chart-card {
+            background: white; padding: 10px 15px; border-radius: 12px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.05);
+        }
+        .chart-card h3 { margin-top: 0; font-size: 13px; color: #333; margin-bottom: 5px;}
+
+        /* --- MEDIA QUERIES (Móviles) --- */
+        @media (max-width: 900px) {
+            .main-content {
+                grid-template-columns: 1fr; 
+                overflow-y: auto;
+            }
+            .map-wrapper { height: 50vh; min-height: 300px; }
+            body { overflow: auto; }
+            .navbar { justify-content: center; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="navbar">
+        <div class="brand">
+            <h1>💧 SEMAPA | Plataforma IoT</h1>
+        </div>
+        <div class="controls" style="display: flex; gap: 15px; align-items: center;">
+            
+            <div style="position: relative; display: flex; flex: 1; max-width: 250px;">
+                <input type="text" id="buscador" class="search-box" style="width: 100%;" placeholder="Buscar contrato..." onkeypress="buscar(event)">
+                
+                <div id="resultados-busqueda" style="position: absolute; top: 100%; left: 0; margin-top: 5px; background: white; width: 100%; min-width: 250px; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.2); display: none; z-index: 1000; padding: 10px; max-height: 300px; overflow-y: auto; z-index: 1000 !important;">
+                </div> 
+            </div>
+            
+            <select id="filtro-subalcaldia" class="search-box" onchange="cargarGraficos()">
+                <option value="Todo">(Todo) Cochabamba</option>
+                <option value="TUNARI">SubAlcaldía Tunari</option>
+                <option value="MOLLE">SubAlcaldía Molle</option>
+                <option value="ALEJO CALATAYUD">SubAlcaldía Alejo Calatayud</option>
+            </select>
+            <input type="date" class="search-box">
+
+        </div>
+    </div>
+
+    <div class="main-content">
+        
+        <div class="map-wrapper" id="contenedor-mapa">
+            <button class="btn-expandir" onclick="toggleMapa()">⛶ Expandir</button>
+            <iframe class="grafana-iframe" 
+                    src="http://localhost:3000/d/adtrbpx/mapa?orgId=1&from=now-6h&to=now&timezone=browser&kiosk" 
+                    title="Mapa Interactivo">
+            </iframe>
+        </div>
+
+        <div class="charts-sidebar" id="contenedor-graficos">
+            
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                <div class="chart-card" style="display: flex; flex-direction: column; justify-content: center;">
+                    <h3 style="margin-bottom: 5px; color: #555;">Consumo de la Ciudad m3/hora</h3>
+                    <h2 id="kpi-consumo" style="font-size: 32px; color: #555; margin: 0;">...</h2>
+                </div>
+                <div style="display: grid; grid-template-rows: 1fr 1fr; gap: 10px;">
+                    <div class="chart-card" style="padding: 10px;">
+                        <h3 style="font-size: 12px; margin:0; color: #555;">Medidores Reportando</h3>
+                        <h2 id="kpi-reportando" style="font-size: 24px; color: #333; margin: 0; text-align: right;">...</h2>
+                    </div>
+                    <div class="chart-card" style="padding: 10px;">
+                        <h3 style="font-size: 12px; margin:0; color: #555;">Medidores con errores</h3>
+                        <h2 id="kpi-errores" style="font-size: 24px; color: #D32F2F; margin: 0; text-align: right;">...</h2>
+                    </div>
+                </div>
+            </div>
+
+            <div class="chart-card">
+                <h3>Distribución mensual de consumo</h3>
+                <div style="position: relative; height: 160px; width: 100%;">
+                    <canvas id="graficoBarras"></canvas>
+                </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 10px;">
+                <div class="chart-card" style="padding: 10px;">
+                    <div style="position: relative; height: 160px; width: 100%;">
+                        <canvas id="graficoZonas"></canvas>
+                    </div>
+                </div>
+                <div class="chart-card" style="padding: 10px;">
+                    <h3 style="font-size: 11px; margin-bottom: 0;">Estándar OMS</h3>
+                    <div style="position: relative; height: 140px; width: 100%;">
+                        <canvas id="graficoVelocimetro"></canvas>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+
+    <script>
+        // --- 1. Lógica para Expandir/Contraer el Mapa ---
+        function toggleMapa() {
+            const mapa = document.getElementById('contenedor-mapa');
+            const sidebar = document.getElementById('contenedor-graficos');
+            const btn = document.querySelector('.btn-expandir');
+
+            mapa.classList.toggle('mapa-full');
+
+            if (mapa.classList.contains('mapa-full')) {
+                sidebar.style.display = 'none';
+                btn.innerText = '🗕 Reducir';
+            } else {
+                sidebar.style.display = 'flex';
+                btn.innerText = '⛶ Expandir';
+            }
+        }
+
+        // --- 2. Lógica Original del Buscador ---
+        function buscar(event) {
+            if (event.key === "Enter") {
+                const termino = document.getElementById('buscador').value;
+                const caja = document.getElementById('resultados-busqueda');
+                if (termino.trim() === '') return;
+                
+                fetch(`/buscar?q=${termino}`)
+                    .then(res => res.json())
+                    .then(data => {
+                        caja.style.display = 'block';
+                        caja.innerHTML = '';
+                        if (data.length === 0) {
+                            caja.innerHTML = '<p style="margin:0; color:red;">Sin resultados.</p>'; return;
+                        }
+                        data.forEach(cliente => {
+                            const tieneCorreo = cliente.correo_electronico ? true : false;
+                            const boton = tieneCorreo 
+                                ? `<button onclick="enviarCorreoSilencioso('${cliente.numero_contrato}')" style="background:#00AEEF; color:white; border:none; padding:4px 8px; cursor:pointer;">📧 Enviar</button>` 
+                                : `<span style="color:red; font-size:12px;">Sin correo</span>`;
+                            caja.innerHTML += `<div style="border-bottom: 1px solid #eee; padding: 10px 0; font-size: 13px;">
+                                <strong>${cliente.titular_contrato}</strong><br>${cliente.numero_contrato} <br>${boton}</div>`;
+                        });
+                    });
+            }
+        }
+
+        // --- 3. Lógica de Envío de Correos ---
+        function enviarCorreoSilencioso(contrato) {
+            document.getElementById('resultados-busqueda').style.display = 'none';
+            Swal.fire({ title: 'Enviando...', allowOutsideClick: false, didOpen: () => { Swal.showLoading() }});
+            fetch(`/enviar-notificacion?contrato=${contrato}&origen=buscador`)
+                .then(res => res.json())
+                .then(data => {
+                    if(data.status === 'success') Swal.fire({toast:true, position:'top-end', icon:'success', title:data.mensaje, showConfirmButton:false, timer:3000});
+                    else Swal.fire('Error', data.mensaje, 'error');
+                });
+        }
+
+        // --- 4. Renderizado Dinámico de Gráficos ---
+        
+        // Variables globales para poder destruir los gráficos viejos al filtrar y evitar el "efecto fantasma"
+        let chartBarras, chartZonas, chartOms;
+
+        function cargarGraficos() {
+            // Capturamos el valor del select (el filtro de subalcaldía)
+            // Usamos querySelector por si no se agregó el id 'filtro-subalcaldia' en el HTML
+            const selectElement = document.getElementById('filtro-subalcaldia') || document.querySelector('select.search-box');
+            const subalcaldia = selectElement ? selectElement.value : 'Todo';
+
+            // Pedimos los datos al backend con el filtro seleccionado
+            fetch(`/api/graficos?subalcaldia=${subalcaldia}`)
+                .then(res => res.json())
+                .then(data => {
+                    
+                    // KPIs superiores
+                    document.getElementById('kpi-consumo').innerText = data.kpis.consumo_total;
+                    document.getElementById('kpi-reportando').innerText = data.kpis.reportando;
+                    document.getElementById('kpi-errores').innerText = data.kpis.errores;
+
+                    // Destruir gráficos previos si existen
+                    if(chartBarras) chartBarras.destroy();
+                    if(chartZonas) chartZonas.destroy();
+                    if(chartOms) chartOms.destroy();
+
+                    // Gráfico Mensual (Barras Verticales)
+                    const ctxBarras = document.getElementById('graficoBarras').getContext('2d');
+                    chartBarras = new Chart(ctxBarras, {
+                        type: 'bar',
+                        data: {
+                            labels: data.meses,
+                            datasets: [{
+                                data: data.consumo,
+                                backgroundColor: ['#F39C12','#F39C12','#F39C12','#F39C12','#F39C12','#F39C12','#F39C12','#4CAF50'], 
+                            }]
+                        },
+                        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+                    });
+
+                    // Gráfico por Zonas (Barras Horizontales)
+                    const ctxZonas = document.getElementById('graficoZonas').getContext('2d');
+                    chartZonas = new Chart(ctxZonas, {
+                        type: 'bar', 
+                        data: {
+                            labels: data.zonas_labels,
+                            datasets: [{
+                                data: data.zonas_datos,
+                                backgroundColor: '#2E86C1'
+                            }]
+                        },
+                        options: { 
+                            indexAxis: 'y', // ESTO HACE QUE SEAN HORIZONTALES
+                            responsive: true, 
+                            maintainAspectRatio: false, 
+                            plugins: { legend: { display: false } },
+                            scales: { x: { display: false } } // Oculta los números de abajo
+                        }
+                    });
+
+                    // Velocímetro OMS Corregido
+                    const ctxOms = document.getElementById('graficoVelocimetro').getContext('2d');
+                    chartOms = new Chart(ctxOms, {
+                        type: 'doughnut',
+                        data: {
+                            labels: ['Deficiente', 'Óptimo', 'Derroche'],
+                            datasets: [{
+                                data: [33, 33, 34],
+                                backgroundColor: ['#A9CCE3', '#F1948A', '#E74C3C'], 
+                                circumference: 180, rotation: 270
+                            }]
+                        },
+                        options: { 
+                            responsive: true, 
+                            maintainAspectRatio: false, 
+                            plugins: { legend: { display: false } }, 
+                            cutout: '65%',
+                            aspectRatio: 2 // Evita que se corte verticalmente
+                        }
+                    });
+                })
+                .catch(err => console.error("Error cargando gráficos:", err));
+        }
+
+        // Cargar todo por primera vez al abrir la página
+        document.addEventListener('DOMContentLoaded', cargarGraficos);
+
+</script>
+</body>
+</html>

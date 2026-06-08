@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tótem de Consulta - SEMAPA</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <style>
+        body { background-color: #005A9C; color: white; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .card-totem { background: white; color: #333; border-radius: 20px; padding: 40px; box-shadow: 0 10px 30px rgba(0,0,0,0.3); width: 100%; max-width: 600px; text-align: center; }
+        .display-contrato { font-size: 2.5rem; font-weight: bold; background: #f4f7f6; padding: 15px; border-radius: 10px; margin-bottom: 20px; min-height: 80px; letter-spacing: 2px;}
+        .keypad-btn { width: 30%; margin: 1.5%; font-size: 1.8rem; padding: 15px; border-radius: 10px; }
+        .btn-consultar { font-size: 1.5rem; padding: 15px; border-radius: 10px; width: 100%; margin-top: 15px; }
+        .result-box { background: #f8f9fa; border-left: 5px solid #005A9C; padding: 15px; text-align: left; margin-bottom: 15px; border-radius: 5px; }
+        .deuda-total { font-size: 3rem; font-weight: bold; color: #d9534f; }
+        #pantalla-resultado { display: none; }
+    </style>
+</head>
+<body>
+
+    <div class="card-totem" id="pantalla-ingreso">
+        <h2 class="mb-4 text-primary">Consulta tu Factura</h2>
+        <p class="text-muted">Ingresa tu número de contrato</p>
+        
+        <div class="display-contrato" id="input-contrato"></div>
+
+        <div class="d-flex flex-wrap justify-content-center">
+            <button class="btn btn-outline-primary keypad-btn" onclick="presionarTecla('1')">1</button>
+            <button class="btn btn-outline-primary keypad-btn" onclick="presionarTecla('2')">2</button>
+            <button class="btn btn-outline-primary keypad-btn" onclick="presionarTecla('3')">3</button>
+            <button class="btn btn-outline-primary keypad-btn" onclick="presionarTecla('4')">4</button>
+            <button class="btn btn-outline-primary keypad-btn" onclick="presionarTecla('5')">5</button>
+            <button class="btn btn-outline-primary keypad-btn" onclick="presionarTecla('6')">6</button>
+            <button class="btn btn-outline-primary keypad-btn" onclick="presionarTecla('7')">7</button>
+            <button class="btn btn-outline-primary keypad-btn" onclick="presionarTecla('8')">8</button>
+            <button class="btn btn-outline-primary keypad-btn" onclick="presionarTecla('9')">9</button>
+            <button class="btn btn-danger keypad-btn" onclick="borrarTecla()">⌫</button>
+            <button class="btn btn-outline-primary keypad-btn" onclick="presionarTecla('0')">0</button>
+            <button class="btn btn-warning keypad-btn" onclick="limpiarTodo()">C</button>
+        </div>
+
+        <button class="btn btn-primary btn-consultar fw-bold" onclick="consultarContrato()">Consultar Deuda</button>
+    </div>
+
+    <div class="card-totem" id="pantalla-resultado">
+        <h2 class="text-primary mb-3">Detalle de Consumo</h2>
+        
+        <div class="result-box">
+            <strong>Titular:</strong> <span id="res-titular"></span><br>
+            <strong>CI:</strong> <span id="res-ci"></span>
+        </div>
+        
+        <div class="row mb-3">
+            <div class="col-6">
+                <div class="result-box">
+                    <strong>Lect. Anterior:</strong><br><span id="res-anterior" class="fs-4"></span>
+                </div>
+            </div>
+            <div class="col-6">
+                <div class="result-box">
+                    <strong>Lect. Actual:</strong><br><span id="res-actual" class="fs-4"></span>
+                </div>
+            </div>
+        </div>
+
+        <div class="result-box text-center">
+            <strong>Consumo del Mes:</strong> <span id="res-consumo" class="fs-4 fw-bold"></span> m³
+        </div>
+
+        <div class="mt-4">
+            <p class="text-muted mb-0">Total a Pagar</p>
+            <div class="deuda-total">Bs. <span id="res-total"></span></div>
+        </div>
+
+        <button class="btn btn-secondary btn-consultar mt-4" onclick="volverInicio()">Finalizar / Consultar Otro</button>
+        <p class="text-muted mt-3" style="font-size: 0.9rem;">Esta pantalla se cerrará en <span id="contador">30</span> segundos...</p>
+    </div>
+
+    <script>
+        let contratoActivo = "";
+        let timerInactividad;
+        let tiempoRestante = 30;
+        let intervaloContador;
+
+        function presionarTecla(numero) {
+            if (contratoActivo.length < 15) {
+                contratoActivo += numero;
+                actualizarPantalla();
+            }
+        }
+
+        function borrarTecla() {
+            contratoActivo = contratoActivo.slice(0, -1);
+            actualizarPantalla();
+        }
+
+        function limpiarTodo() {
+            contratoActivo = "";
+            actualizarPantalla();
+        }
+
+        function actualizarPantalla() {
+            // Mostramos el prefijo CT- visualmente para que el cliente lo vea
+            if (contratoActivo === "") {
+                document.getElementById('input-contrato').innerText = "";
+            } else {
+                document.getElementById('input-contrato').innerText = "CT-" + contratoActivo;
+            }
+        }
+
+        function consultarContrato() {
+    if (contratoActivo === "") {
+        Swal.fire('Atención', 'Ingrese un número de contrato válido', 'warning');
+        return;
+    }
+
+    // 1. Rellenar con ceros a la izquierda hasta alcanzar 8 dígitos
+    // Ejemplo: "23" se convierte en "00000023"
+    let numeroConCeros = contratoActivo.padStart(8, '0');
+    
+    // 2. Armar la nomenclatura final para la base de datos
+    let contratoCompleto = "CT-" + numeroConCeros;
+
+    Swal.fire({
+        title: 'Buscando...',
+        text: 'Consultando datos del medidor IOT',
+        allowOutsideClick: false,
+        didOpen: () => { Swal.showLoading() }
+    });
+
+    fetch('/api/totem/consultar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contrato: contratoCompleto }) // Enviamos el formato correcto
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.error) {
+            Swal.fire('Error', data.error, 'error');
+        } else {
+            Swal.close();
+            mostrarResultados(data);
+        }
+    })
+    .catch(error => {
+        Swal.fire('Error de red', 'No se pudo conectar con el servidor', 'error');
+    });
+}
+
+        function mostrarResultados(data) {
+            document.getElementById('pantalla-ingreso').style.display = 'none';
+            document.getElementById('pantalla-resultado').style.display = 'block';
+
+            document.getElementById('res-titular').innerText = data.titular;
+            document.getElementById('res-ci').innerText = data.ci;
+            document.getElementById('res-anterior').innerText = data.lectura_anterior;
+            document.getElementById('res-actual').innerText = data.lectura_actual;
+            document.getElementById('res-consumo').innerText = data.consumo;
+            document.getElementById('res-total').innerText = data.total_pagar;
+
+            iniciarTemporizador();
+        }
+
+        function iniciarTemporizador() {
+            tiempoRestante = 30;
+            document.getElementById('contador').innerText = tiempoRestante;
+            
+            clearInterval(intervaloContador);
+            clearTimeout(timerInactividad);
+
+            intervaloContador = setInterval(() => {
+                tiempoRestante--;
+                document.getElementById('contador').innerText = tiempoRestante;
+            }, 1000);
+
+            // Volver al inicio después de 30 segundos de mostrar el resultado
+            timerInactividad = setTimeout(() => {
+                volverInicio();
+            }, 30000);
+        }
+
+        function volverInicio() {
+            clearInterval(intervaloContador);
+            clearTimeout(timerInactividad);
+            limpiarTodo();
+            document.getElementById('pantalla-resultado').style.display = 'none';
+            document.getElementById('pantalla-ingreso').style.display = 'block';
+        }
+    </script>
+</body>
+</html>

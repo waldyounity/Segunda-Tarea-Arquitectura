@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SEMAPA | Lecturador</title>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f4f4;
+            margin: 0; padding: 20px;
+            display: flex; justify-content: center;
+        }
+        .mobile-container {
+            background: white;
+            width: 100%; max-width: 400px;
+            border-radius: 20px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+            padding: 20px; box-sizing: border-box;
+            border: 2px solid #ccc;
+        }
+        h2 { text-align: center; color: #333; font-size: 18px; margin-top: 0; }
+        .input-group { margin-bottom: 15px; }
+        label { display: block; font-size: 12px; color: #666; margin-bottom: 5px; }
+        input[type="text"], input[type="number"] {
+            width: 100%; padding: 12px;
+            border: 1px solid #ccc; border-radius: 8px;
+            font-size: 16px; box-sizing: border-box; text-align: center;
+        }
+        button {
+            width: 100%; padding: 12px;
+            background-color: #4A90E2; color: white;
+            border: none; border-radius: 8px;
+            font-size: 16px; font-weight: bold; cursor: pointer;
+            margin-bottom: 10px;
+        }
+        button:active { background-color: #357ABD; }
+        
+        .info-box {
+            background: #f9f9f9; border-left: 4px solid #4A90E2;
+            padding: 10px; margin-bottom: 15px; font-size: 14px;
+            display: none; /* Oculto hasta buscar */
+        }
+        .info-box span { font-weight: bold; color: #333; }
+        
+        .reading-box {
+            display: flex; align-items: center; gap: 10px;
+        }
+        .reading-box span { font-weight: bold; color: #666; }
+    </style>
+</head>
+<body>
+
+    <div class="mobile-container">
+        <h2>Número Medidor</h2>
+        
+        <div class="input-group">
+            <input type="text" id="mac-medidor" placeholder="Ej: 72:DC:2D:2F:38:71" value="72:DC:2D:2F:38:71">
+        </div>
+        <button onclick="buscarMedidor()">Buscar</button>
+
+        <div id="bloque-info" class="info-box">
+            <p>Cliente:<br><span id="txt-cliente">-</span></p>
+            <p>Dirección:<br><span id="txt-direccion">-</span></p>
+            <p>Lectura Anterior:<br><span id="txt-lectura-ant" style="color: #D32F2F;">0</span> m3</p>
+        </div>
+
+        <div id="bloque-registro" style="display: none;">
+            <div class="input-group reading-box">
+                <input type="number" id="nueva-lectura" placeholder="0">
+                <span>m3</span>
+            </div>
+            <button onclick="registrarLectura()">Registrar Lectura</button>
+        </div>
+    </div>
+
+    <script>
+        let lecturaAnteriorGuardada = 0;
+
+        function buscarMedidor() {
+            const medidor = document.getElementById('mac-medidor').value.trim();
+            if(!medidor) return Swal.fire('Error', 'Ingrese un código de medidor', 'warning');
+
+            Swal.fire({ title: 'Buscando...', allowOutsideClick: false, didOpen: () => { Swal.showLoading() }});
+
+            fetch(`/api/app-movil/buscar?medidor=${medidor}`)
+                .then(res => res.json())
+                .then(data => {
+                    Swal.close();
+                    if(data.error) {
+                        Swal.fire('No encontrado', data.error, 'error');
+                        document.getElementById('bloque-info').style.display = 'none';
+                        document.getElementById('bloque-registro').style.display = 'none';
+                        return;
+                    }
+
+                    // Mostrar datos
+                    document.getElementById('txt-cliente').innerText = data.cliente;
+                    document.getElementById('txt-direccion').innerText = data.direccion;
+                    document.getElementById('txt-lectura-ant').innerText = data.lectura_anterior;
+                    lecturaAnteriorGuardada = data.lectura_anterior;
+
+                    // Mostrar las cajas ocultas
+                    document.getElementById('bloque-info').style.display = 'block';
+                    document.getElementById('bloque-registro').style.display = 'block';
+                })
+                .catch(err => {
+                    Swal.fire('Error', 'Error de conexión con el servidor', 'error');
+                });
+        }
+
+        function registrarLectura() {
+            const medidor = document.getElementById('mac-medidor').value.trim();
+            const nuevaLectura = parseInt(document.getElementById('nueva-lectura').value);
+
+            if(isNaN(nuevaLectura) || nuevaLectura < lecturaAnteriorGuardada) {
+                return Swal.fire('Error', 'La nueva lectura debe ser un número mayor o igual a la lectura anterior.', 'error');
+            }
+
+            Swal.fire({ title: 'Guardando...', allowOutsideClick: false, didOpen: () => { Swal.showLoading() }});
+
+            fetch('/api/app-movil/registrar', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    medidor: medidor,
+                    lectura_actual: nuevaLectura,
+                    lectura_anterior: lecturaAnteriorGuardada
+                })
+            })
+            .then(res => res.json())
+            .then(data => {
+                if(data.status === 'success') {
+                    Swal.fire('Éxito', 'Lectura registrada en la base de datos.', 'success').then(() => {
+                        // Limpiar formulario para el siguiente medidor
+                        document.getElementById('mac-medidor').value = '';
+                        document.getElementById('nueva-lectura').value = '';
+                        document.getElementById('bloque-info').style.display = 'none';
+                        document.getElementById('bloque-registro').style.display = 'none';
+                    });
+                } else {
+                    Swal.fire('Error', data.error, 'error');
+                }
+            });
+        }
+    </script>
+</body>
+</html>
